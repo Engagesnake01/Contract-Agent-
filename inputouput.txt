@@ -1,0 +1,101 @@
+extract.py emits chunk records (sentences) with IDs, pages, and metadata. parse.py and rules.py act as the deterministic fact-filling layer, populating the checklist while preserving those provenance IDs. models.py performs normalization/validation to guarantee a clean fact store, and output.py serializes it plus the executive summary
+
+extract.py 
+Input: PDF path /Users/jeffereycai/Contract Agent/Base.pdf
+Output: JSONL (or list) of sentences with provenance
+
+
+parse.py 
+Input: validated ContractChecklist
+Output: structured raw facts tagged with sentence IDs
+  {
+    "parties": [{"value": "Acme Corp", "source": "s42"}, {"value": "Beta LLC", "source": "s42"}],
+    "effective_date": {"value": "2024-01-15", "source": "s58"},
+    "payment_terms": [{"value": "$15,000 monthly retainer", "source": "s87"}],
+    ...
+  } terminate with 30 days’ written notice; disputes follow New York law.”
+
+rules.py
+input: sentence list + helper functions 
+output: deterministic extractions used by parse.py 
+
+models.py 
+input: raw fact bundle from parse.py 
+output: validated pydantic objects with normalized fields 
+  ContractChecklist(
+    parties=["Acme Corp", "Beta LLC"],
+    effective_date=date(2024, 1, 15),
+    term={"length_months": 12, "source": "s95"},
+    term_end_date=date(2025, 1, 14),
+    payments=[{"amount": Decimal("15000.00"), "frequency": "monthly", "source": "s87"}],
+    governing_law={"value": "New York", "source": "s210"},
+    provenance={"parties": ["s42"], "payments": ["s87"], ...},
+    warnings=[]
+  )
+
+Output.py 
+input: valided ContractChecklist
+output: strict JSON dump wiht provenance + executive summary 
+     {
+       "parties": {
+         "values": ["Acme Corp", "Beta LLC"],
+         "source_sentences": ["s42"],
+         "source_pages": [1]
+       },
+       "effective_date": {
+         "value": "2024-01-15",
+         "source_sentences": ["s58"],
+         "source_pages": [1]
+       },
+       ...
+     }
+Acme Corp will provide consulting services to Beta LLC beginning 15 Jan 2024 for a 12‑month term, ending 14 Jan 2025. Beta LLC pays a $15,000 monthly retainer, with invoices due on receipt. Either party may terminate with 30 days’ written notice; disputes follow New York law.”
+
+
+
+
+FRONT TO BACK
+
+  {"id": "s42", "page": 1, "line": 12, "text": "Acme Corp (“Acme”) agrees to provide consulting services to Beta LLC (“Client”)."}
+  ```
+
+### `parse.py`
+- **Input**: the extracted sentence list (e.g., `[s1…s250]`)
+- **Output**: structured raw facts tagged with sentence IDs  
+  ```
+  {
+    "parties": [{"value": "Acme Corp", "source": "s42"}, {"value": "Beta LLC", "source": "s42"}],
+    "effective_date": {"value": "2024-01-15", "source": "s58"},
+    "payment_terms": [{"value": "$15,000 monthly retainer", "source": "s87"}],
+    ...
+  }
+  ```
+
+### `rules.py`
+- **Input**: the sentence list plus helper functions
+- **Output**: deterministic extractions used by `parse.py`  
+  ```
+  detect_dates(sentences) -> [{"value": "January 15, 2024", "sentence_id": "s58"}]
+  detect_notice_periods(sentences) -> [{"value": "30-day written notice", "sentence_id": "s133"}]
+  ```
+
+### `models.py`
+- **Input**: raw fact bundle from `parse.py`
+- **Output**: validated Pydantic objects with normalized fields  
+  ```
+  ContractChecklist(
+    parties=["Acme Corp", "Beta LLC"],
+    effective_date=date(2024, 1, 15),
+    term={"length_months": 12, "source": "s95"},
+    term_end_date=date(2025, 1, 14),
+    payments=[{"amount": Decimal("15000.00"), "frequency": "monthly", "source": "s87"}],
+    governing_law={"value": "New York", "source": "s210"},
+    provenance={"parties": ["s42"], "payments": ["s87"], ...},
+    warnings=[]
+  )
+  ```
+
+### `output.py`
+- **Input**: validated `ContractChecklist`
+- **Output**: 
+  1. Strict JSON dump with provenance  

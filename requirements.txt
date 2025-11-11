@@ -1,0 +1,17 @@
+pdfplumber
+langchain 
+langchain-community
+langchain-openai
+langchain-anthropic
+python-dotenv
+pydantic 
+
+dateparser
+python-dateutil
+price-parser
+rapidfuzz
+
+pytesseract
+PyMuPDF
+nltk 
+
